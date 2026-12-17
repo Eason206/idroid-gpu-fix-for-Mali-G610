@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dajiben <yesiliwulan@gmail.com>
+Date: Thu, 17 Dec 2026 18:05:35 +0500
+Subject: [PATCH] bundle: answer Camera's alpha-test and primitive-restart SPI
+ setters
+
+Upstream handles setViewportTransformEnabled: for cameracaptured. Keep the Objective-C setters for the two remaining iOS 27.2 selectors Camera and cameracaptured send: setAlphaTestReferenceValue: and the one-argument setPrimitiveRestartEnabled:, matching the wire operations RgfxEncoder already carries.
+
+Signed-off-by: Dajiben <yesiliwulan@gmail.com>
+---
+ guest/bundle/src/RgfxCommandObjects.mm  | 21 +++++++++++++++++++++
+ guest/bundle/tests/protocol_members.txt |  4 ++--
+ 2 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/guest/bundle/src/RgfxCommandObjects.mm b/guest/bundle/src/RgfxCommandObjects.mm
+index 0c4d7b17662cea34ef756c080a9acb4edf1decfd..b711ed3a34bf652c80455fe11c32c377a6ff420e 100644
+--- a/guest/bundle/src/RgfxCommandObjects.mm
++++ b/guest/bundle/src/RgfxCommandObjects.mm
+@@ -4597,6 +4597,11 @@ - (void)setDepthBias:(float)depthBias slopeScale:(float)slopeScale clamp:(float)
+ {
+ 	_enc->renderSetDepthBias(depthBias, slopeScale, clamp);
+ }
++// Camera's still-image pipeline sends this SPI setter (cameracaptured, iOS 27.2.1).
++- (void)setAlphaTestReferenceValue:(float)referenceValue
++{
++	_enc->renderSetAlphaTestReferenceValue(referenceValue);
++}
+ - (void)setBlendColorRed:(float)red green:(float)green blue:(float)blue alpha:(float)alpha
+ {
+ 	_enc->renderSetBlendColor(red, green, blue, alpha);
+@@ -5980,6 +5985,22 @@ - (void)setPrimitiveRestartEnabled:(BOOL)enabled index:(NSUInteger)index
+ 	}
+ }
+ 
++// The protocol's one-argument primitive-restart setter (Camera's preview and still
++// pipelines, iOS 27.2.1): restarts at the index type's all-ones index.
++- (void)setPrimitiveRestartEnabled:(BOOL)enabled
++{
++	if (enabled) {
++		if (_restartSet && _restartIndex == kRgfxRestartAtAllOnes)
++			return;
++		_enc->renderSetPrimitiveRestartEnabled(kRgfxRestartAtAllOnes, true);
++		_restartSet = YES;
++		_restartIndex = kRgfxRestartAtAllOnes;
++	} else if (_restartSet) {
++		_enc->renderSetPrimitiveRestartEnabled(kRgfxRestartAtAllOnes, false);
++		_restartSet = NO;
++	}
++}
++
+ // The vertex a primitive's flat inputs come from, which the host's encoder draws: mode 0 the
+ // first, as without a call, 1 the last (a triangle's third, strip triangle i's vertex i + 2, a
+ // line's second), as the Intel UHD 630's encoder answers it (measured, macOS 26.7.1).
+diff --git a/guest/bundle/tests/protocol_members.txt b/guest/bundle/tests/protocol_members.txt
+index 69123c8e77281035c07d91cce0a932535be59e27..f54e9083de88aef9d05fb613465ac80d09c3ac28 100644
+--- a/guest/bundle/tests/protocol_members.txt
++++ b/guest/bundle/tests/protocol_members.txt
+@@ -1777,7 +1777,7 @@ endEncodingAndRetrieveProgramAddressTable implemented
+ insertSplit metal raises an unrecognized selector, as Metal's base encoder does: it sends itself doesNotRecognizeSelector: (unmeasured, %enc-base)
+ isMemorylessRender metal NO, as Metal's IOAccel render encoder, MTLIOAccelRenderCommandEncoder, answers (unmeasured: macOS 27.0.1's Metal on the M3 Max)
+ resetTileCondition absent %spi-neither
+-setAlphaTestReferenceValue: absent %spi-neither
++setAlphaTestReferenceValue: implemented
+ setClipPlane:p2:p3:p4:atIndex: absent %spi-neither
+ setColorResolveTexture:slice:depthPlane:level:atIndex: absent %spi-neither
+ setColorResolveTexture:slice:depthPlane:level:yInvert:atIndex: absent %spi-neither
+@@ -1800,7 +1800,7 @@ setObjectIntersectionFunctionTables:withBufferRange: partial ray tracing
+ setObjectVisibleFunctionTable:atBufferIndex: partial function pointers
+ setObjectVisibleFunctionTables:withBufferRange: partial function pointers
+ setPointSize: absent %spi-neither
+-setPrimitiveRestartEnabled: absent %spi-neither
++setPrimitiveRestartEnabled: implemented
+ setPrimitiveRestartEnabled:index: implemented
+ setProvokingVertexMode: implemented
+ setStencilCleared gap what Metal's encoder does with it is not established; this does nothing

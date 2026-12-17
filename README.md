@@ -2,11 +2,28 @@
 
 让 iDroid 在 **Redmi Note 13 Pro+（23090RA98C / zircon，MediaTek MT6886，Mali-G610 MC4）** 上通过 Mesa PanVK + Mali kbase 正常使用 GPU 的修复集合。
 
-> 状态（2026-12-17）：GPU 渲染、壁纸、滑动/切换动画、相机取景与拍照基本可用；目前剩余的主要问题是**性能仍然偏卡**（正在继续优化），以及相机部分可选高阶管线尚未支持。欢迎 issue / PR。
+> 状态（2026-12-17，v0.10 更新）：已同步上游 **v0.10（`e8f8d3c`）** 的 App、内核、fwprep、相机与 reims-vgpu 修复，并重新修复/验证触屏和显示；GPU 渲染、壁纸、滑动/切换、触屏、相机取景与拍照基本可用。剩余主要问题仍是**性能偏卡**；此外 v0.10 新增的 12 个 metal2vulkan 补丁会导致本机 PanVK 在画面重建/触控后死锁，当前构建**暂时保留 v0.10 之前的 metal2vulkan 补丁系列**（详见下文与 `docs/BUILD-NOTES.md`）。
+
+## 当前构建
+
+- iDroid：`0.10-2-g0cc1e74`（上游 `v0.10` `e8f8d3c` + 本地 `b0c44ba`、`0cc1e74`）
+- versionCode：`963`
+- 已签名 APK：`/Users/eason/idroid/out/iDroid-0.10-mali-g610-panvk-signed.apk`
+- APK SHA-256：
+  `2ee41821974b5e07cd635028a220fc2bb0b3283a1787746365617c5a6606f497`
+- PanVK 驱动：MineGraph `Mesa.26.3.0-panvk.8`，本地重建并打修复补丁
+- `libvulkan_panfrost.so` SHA-256：
+  `d5186ae9a22046ce892a30f6785c8043216e08f5f2396e6e9af17208496b8a71`
+- `reims-graphics.bundle` SHA-256：
+  `6ec0f3c7fbf4a9bb191c6855c168da2abe31ff2c7e3e8b4d134721a57477e22f`
+- `ISP.mediacapture` SHA-256：
+  `15c8fd670e8010f111ce1074bc93c4c0a1848f9f20144bbbca9e8bd1a7e330ad`
+
+最新 GitHub Release：<https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/tag/v0.10-2-g0cc1e74-mali-g610>
+
+完整构建记录、验证日志摘要与历史版本哈希见 [`docs/BUILD-NOTES.md`](docs/BUILD-NOTES.md)。
 
 ## 已修复内容
-
-这个仓库记录并分发当前可用的 Mali-G610 / PanVK 适配修复：
 
 1. **MediaTek gralloc fd 选择错误（v0.9 黑屏）**
    - 单平面 `AHardwareBuffer` 的 gralloc handle 中 `fd[0]` 是 `gralloc_extra` 元数据，真正 dma-buf 在后面。
@@ -21,39 +38,33 @@
    - `src/libdrm_stub.c` 让 `drmIoctl` 调用真实 `ioctl()`（EINTR 重试），`KBASE_IOCTL_MEM_SYNC` 才能真正完成。
    - 见 `src/libdrm_stub.c`。
 
-4. **同步上游 iDroid main（修复过渡闪烁/红黑残影）**
+4. **过渡闪烁 / 红黑残影（v0.9 → main 同步）**
    - 旧 v0.9 显示栈在滑动、切换 App 时会出现红/黑/绿蒙版残影和旧帧残影。
-   - 当前基于上游 main `8ada3d5`，并使用新版 reims-vgpu / metal2vulkan（包含 in-place attachment read 排序、Liquid Glass 动态渲染、PanVK 非一致性 host memory 导入等修复）。
-   - 复测滑动、开设置、返回主屏、App 资源库等场景无红黑残影。
+   - 基于上游 main 的 `reims-vgpu` / `metal2vulkan` 修复了 in-place attachment read 排序、Liquid Glass 动态渲染、memoryless writeback 等；复测无红黑残影。
 
-5. **iOS 27.2 Camera 修复**
-   - `RgfxRenderCommandEncoder` 补充 `setViewportTransformEnabled:`、`setAlphaTestReferenceValue:` 和单参数 `setPrimitiveRestartEnabled:`，解决 Camera / cameracaptured 的 `unrecognized selector` 崩溃。
-   - 见 `patches/reims-vgpu-camera-encoders-spi.patch`（对应当前 iDroid 分支本地提交 `d8ad456`）。
+5. **v0.10 同步（App / 内核 / fwprep / 相机 / reims-vgpu）**
+   - 同步上游 `v0.10`（`e8f8d3c`）的 40 个新提交：设置界面刷新、多语言翻译、内核/启动热路径与内存开销优化、相机 NV12/VGA/VideoToolbox 与取景延迟优化、`cameracaptured` viewport transform selector 支持等。
+   - **重要回避**：v0.10 新增的 12 个 metal2vulkan GPU 补丁在 PanVK/Mali-G610 上会导致 surface 重建/触控后 GPU 死锁（日志：`surface N: a CPU lock goes on with a command buffer that writes it not complete after 5 s`；画面停在最后一帧，看起来正常但触控无效）。本构建保留 `8ada3d5` 的 metal2vulkan 补丁系列（58 个补丁），只升级其余组件；复测触控正常、无 CPU lock 死锁。
+
+6. **iOS 27.2 Camera 修复**
+   - 上游 v0.10（`80d3073`）已补上 `setViewportTransformEnabled:`。
+   - 本地补丁继续补齐 `RgfxRenderCommandEncoder` 的 `setAlphaTestReferenceValue:` 与单参数 `setPrimitiveRestartEnabled:`，并更新协议寄存器；解决 Camera / `cameracaptured` 的 `unrecognized selector` 崩溃。
+   - 见 `patches/reims-vgpu-camera-alpha-test-primitive-rest.patch`（对应本地提交 `b0c44ba`）。
    - 相机 App 可打开，前后置取景可显示，快门可保存 JPEG。
-
-## 当前构建
-
-- iDroid：`0.9-215-gd8ad456`（上游 main `8ada3d5` + 本地 `d8ad456`）
-- PanVK 驱动：MineGraph `Mesa.26.3.0-panvk.8`，本地重建并打上述修复补丁
-- `libvulkan_panfrost.so` SHA-256：
-  `d5186ae9a22046ce892a30f6785c8043216e08f5f2396e6e9af17208496b8a71`
-- `reims-graphics.bundle` SHA-256：
-  `5633db11ccf9299b068bee5558ea8fa76ebf34f1ecce6404a63a77de4b393c5a`
-
-完整构建记录、验证日志摘要和安装包组件哈希见 [`docs/BUILD-NOTES.md`](docs/BUILD-NOTES.md)。
 
 ## 已知问题
 
-- **性能偏卡**：当前帧率/流畅度仍不理想，是下一步主要优化目标。
+- **性能偏卡**：当前帧率/流畅度仍不理想（v0.10 的 App/内核优化已包含；GPU 侧 v0.10 补丁因死锁暂未合入），是下一步主要优化目标。
+- **metal2vulkan v0.10 补丁暂时搁置**：12 个新补丁在本机 PanVK + Mali-G610 上触发 GPU 死锁，需要后续逐个定位/适配后再恢复。
 - **相机高阶管线**：`cameracaptured` 仍会拒绝部分可选管线（如 `fragmentTransformYUV` 的 `RGB10_420_2P_PACKED` 格式、`StyleEngine::Apply`、`H13FastBayerProc` 的 33408B threadgroup 内存、`rwppCornerResponseShort` 等）；拍照/切换摄像头时偶发 capture graph 停止超时导致 `cameracaptured` 重启，基础取景与拍照可用。
 - 未适配其它 Mali-G610 机型（不同 gralloc / kernel / 分辨率可能需要调整）。
 
 ## 目录
 
 - `patches/mesa-panvk8-idroid-fixes.patch` — MineGraph PanVK 26.3.0-panvk.8 的 gralloc fd 与 kbase sync payload 修复
-- `patches/reims-vgpu-camera-encoders-spi.patch` — iOS 27.2 Camera render encoder SPI setter 修复
+- `patches/reims-vgpu-camera-alpha-test-primitive-rest.patch` — iOS 27.2 Camera 剩余 render encoder SPI setter（alpha test 与单参数 primitive restart）修复
 - `src/libdrm_stub.c` — macOS 交叉编译 PanVK 用的 libdrm stub（含真实 `ioctl` 的 `drmIoctl`）
-- `docs/BUILD-NOTES.md` — 完整构建/修复/验证记录
+- `docs/BUILD-NOTES.md` — 完整构建/修复/验证记录（含 v0.9 与 v0.10 版本信息）
 - `notices/` — Mesa / PanVK / kbase 相关许可与声明
 
 ## 许可与声明
