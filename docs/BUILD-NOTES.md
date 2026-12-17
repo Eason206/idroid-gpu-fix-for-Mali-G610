@@ -1,33 +1,85 @@
 # iDroid + Mali-G610 / PanVK 修复记录（2026-12-17）
 
-## 当前可用交付 APK（v0.10 更新版）
+## 当前可用交付 APK（v0.10-3-g23e53d6，含相册绿色修复）
 
 - 包名：`dev.idroid.panel`
-- versionName：`0.10-2-g0cc1e74`（上游 v0.10 `e8f8d3c` + 本地 `b0c44ba`、`0cc1e74`）
-- versionCode：`963`
+- versionName：`0.10-3-g23e53d6`（上游 v0.10 `e8f8d3c` + 本地 `b0c44ba`、`0cc1e74`、`23e53d6`）
+- versionCode：`964`
 - 已签名 APK：`/Users/eason/idroid/out/iDroid-0.10-mali-g610-panvk-signed.apk`
-- SHA-256：`2ee41821974b5e07cd635028a220fc2bb0b3283a1787746365617c5a6606f497`
-- 签名校验通过，4 字节对齐通过；手机上安装后 `base.apk` 哈希一致
+  （同名备份：`/Users/eason/idroid/out/iDroid-0.10-3-g23e53d6-mali-g610-panvk-signed.apk`）
+- SHA-256：`2748b10c4862adc859bf80780782291c70b66efc285f29b8eb4633df2452c334`
+- 签名校验通过（v2/v3），4 字节对齐通过；手机上安装后 `base.apk` 哈希一致
   （`/data/app/.../dev.idroid.panel-.../base.apk` 同 SHA-256）。
 - 集成源码：`/Users/eason/idroid/idroid-09`（分支 `mali-g610-main`，基于上游 `v0.10` `e8f8d3c`，
   本地提交：
   - `b0c44ba` `gpu/reims-vgpu: answer camera's alpha-test and primitive-restart SPI setters`
-  - `0cc1e74` `gpu/metal2vulkan: hold the pre-v0.10 patch series on Mali-G610`）
+  - `0cc1e74` `gpu/metal2vulkan: hold the pre-v0.10 patch series on Mali-G610`
+  - `23e53d6` `gpu/metal2vulkan: convert implicit two-plane samples from the device's plane samples`）
 - 上一版 Release / 回退包：
   `/Users/eason/idroid/out/iDroid-0.9-mali-g610-panvk-signed.apk`
   （tag `v0.9-215-gd8ad456-mali-g610`，SHA-256 `d799805a94189f5e58874d62780e2126c76ec64ce15ce58ad1a9acbbf64ebf47`）。
 - 更早的 v0.9 红黑闪屏备份：
   `/Users/eason/idroid/out/iDroid-0.9-mali-g610-panvk-signed-flicker-old.apk`。
+- 本版本 GitHub Release：
+  <https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/tag/v0.10-3-g23e53d6-mali-g610>
 
-## 最终安装包组件校验（v0.10 更新版）
+## 最终安装包组件校验（v0.10-3-g23e53d6）
 
-- APK：`2ee41821974b5e07cd635028a220fc2bb0b3283a1787746365617c5a6606f497`
+- APK：`2748b10c4862adc859bf80780782291c70b66efc285f29b8eb4633df2452c334`
+- `lib/arm64-v8a/libreims_vgpu.so`：
+  `3a8e66fbde8cf57d957ec2d411fed0e869ad1390b6f6a2d41f179c6838801455`
+- `lib/arm64-v8a/libgpuhost.so`：
+  `55b0d6e2d3700f8b278ff6ad709817a1e87976dcc7d4ad3029676316a7bd48c9`
 - `lib/arm64-v8a/libvulkan_panfrost.so`（PanVK / Mali-G610 驱动）：
   `d5186ae9a22046ce892a30f6785c8043216e08f5f2396e6e9af17208496b8a71`
+- `lib/arm64-v8a/libikernel.so`：
+  `8dda3ea9a08bb31b6d074cb1a0d27963e1c3669bc1756738d56916839f7f948f`
 - `assets/gpu/reims-graphics.bundle/reims-graphics`：
   `6ec0f3c7fbf4a9bb191c6855c168da2abe31ff2c7e3e8b4d134721a57477e22f`
 - `assets/camera/ISP.mediacapture`：
   `15c8fd670e8010f111ce1074bc93c4c0a1848f9f20144bbbca9e8bd1a7e330ad`
+
+## 2026-12-17 相册全尺寸照片变绿修复（提交 `23e53d6`）
+
+- 现象：相机拍的 4:2:0 JPEG 在 Photos 图库缩略图颜色正常，点开全尺寸后整块纯绿色
+  `(0,135,0)`；采样绿色正好等于 YCbCr 转换公式中 `Y/Cb/Cr` 全为 0 的结果。
+- 排查：
+  - 全尺寸图层为 `1170x1560/f500i`（`YCBCR8_420_2P`），由 backboardd 的
+    `fixed_frag_lph_cph` 最近邻采样；其 Metal 降级路径为 `metal2vulkan` 的
+    `lower::texture::planes::texel`，依赖 `OpImageFetch` 读取 luma/chroma texel。
+  - 在 `planes.rs` 加入诊断输出后确认：固定返回常量时照片区域变为该常量色，说明
+    fixed_frag 确实执行此路径；输出原始 luma 采样时变成全黑，说明读到的 luma 为 0。
+  - 调试 `surface_cache` 确认 guest pages 首字节为 `[78 7a 7c 7f ...]`，cache 缓冲区首字节
+    读回同样为 `[78 7a 7c 7f ...]`，且 luma 线性 image 与 cache buffer 绑定在同一
+    `VkDeviceMemory` 同一偏移（`base=0, at=0, R8Unorm, 1170x1560`）；`imageSize` 返回 1170。
+  - 进一步的 shader 诊断比较同一 image 的 `native` 采样（`OpImageSample*`）与
+    `OpImageFetch`：`native` 输出真实画面亮度（13..225 变化），而 `OpImageFetch`（即使坐标
+    `(0,0)`）返回 0。因此根因是 Mali-G610 / PanVK 上对线性 in-place image 的
+    `OpImageFetch` 返回 0，而 sampler 采样正常；不是缓存未填充、绑定错位或 YCbCr 转换公式问题。
+- 修复（`metal2vulkan` 补丁第 59 个）：
+  - 在 `lower/sampler/planes.rs` 的隐式 LOD 采样分支，不再对两平面纹理构造
+    `texel_or_border` / `OpImageFetch` 精确路径，而是直接转换设备采样器已给出的平面采样值：
+    luma 使用 `native`，chroma 使用同一 sampler 对第二平面采样得到的 `plane`，经
+    `planes::device_sampled` -> `sampled_texel`（`converted_values` / `codes_values`）输出；
+    `held.test` 区分两平面格式与普通纹理，非两平面纹理仍返回 `native`。
+  - 最近邻路径下 chroma 取 sampler 最近邻 texel（不再计算精确 9/3/3/1 色度滤波）；线性采样
+    路径保持设备双线性采样 + 浮点转换。4:4:4、10-bit、`RGB*_2P` 等两平面格式共用同一转换。
+  - 补丁存档：`patches/metal2vulkan-convert-implicit-two-plane-samples.patch`；源码树
+    `work/src/metal2vulkan` 提交 `ecbd091`，根仓库提交 `23e53d6`。
+- 验证：
+  - `scripts/test-gpu-patches.sh series` 通过（metal2vulkan 59 个补丁 + reims-vgpu 45 个补丁）。
+  - 干净重建 `libreims_vgpu.so`、`libgpuhost.so`，重打 APK `0.10-3-g23e53d6`（964），安装后
+    设备 `base.apk` 哈希一致。
+  - 删除旧 shader cache 后干净重启，打开 Photos 查看 `IMG_0004.JPG`（4080×3060，4:2:0）与
+    `IMG_0005.JPG`（1764×1324，4:2:0）全尺寸照片颜色均正常（此前纯绿）；缩略图/图库/切换
+    照片正常，触屏返回正常；`gpu-host.log` 中 `CPU lock=0`、`no copy=0`、无绘制 refusal
+    （仅启动时 `MTLCreateSystemDefaultDevice` 的 `shaderInt64` 预期探测 refusal）。
+    （等待桌面就绪信号偶发较慢，实测一次约 70 秒进入主屏；若超过约 2 分钟仍停在启动提示，
+    停止 App 干净重启即可。）
+  - 测试后恢复设备状态：`IMG_0005.JPG` 恢复为原始 4:2:0 文件（SHA-256
+    `70649df421a1db8d6bee85503902ae2d3d8763f42285ef8c19b148a1e195968a`），
+    `orientation-lock` 恢复为 `0`，`enable_screen_on_proximity_sensor=1`，
+    `accelerometer_rotation=0`、`user_rotation=0`，设备上无 `gpu-host.args` / `ikernel.args`。
 
 ## 2026-12-17 v0.10 同步与 GPU 死锁回避
 
@@ -54,8 +106,9 @@
     placed texture barriers、deferred secondary render passes、shadow reuse、SYNC_FD export、
     stack arrays、AFBC/Shared heap coherence、BGR10 fallback 等）在 PanVK + Mali-G610 上触发
     命令缓冲不完成/死锁；具体是哪一个补丁尚未继续二分。
-  - 处理：`gpu/patches/metal2vulkan` 保留 `8ada3d5` 的 58 个补丁系列；`reims-vgpu` 保留 v0.10 的
-    45 个补丁（含上游 camera viewport transform 与本地 alpha-test/primitive-restart 补丁）。
+  - 处理：`gpu/patches/metal2vulkan` 保留 `8ada3d5` 的 58 个补丁系列（`23e53d6` 另加入第 59 个相册
+    颜色修复补丁）；`reims-vgpu` 保留 v0.10 的 45 个补丁（含上游 camera viewport transform 与
+    本地 alpha-test/primitive-restart 补丁）。
   - 验证（干净重启，删除日志后启动）：触屏/滑动/打开 App 正常，`gpu-host.log` 中
     `CPU lock=0`、`no copy=0`；主屏过渡约 35–57 帧/秒（仍有卡顿感，符合“有点卡但可用”）。
 - 本地相机补丁调整：
