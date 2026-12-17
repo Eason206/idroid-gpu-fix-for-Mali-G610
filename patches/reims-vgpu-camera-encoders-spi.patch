@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dajiben <yesiliwulan@gmail.com>
+Date: Thu, 17 Dec 2026 11:01:32 +0500
+Subject: [PATCH] bundle: answer Camera's render encoder SPI setters on iOS
+ 27.2
+
+iOS 27.2 Camera/cameracaptured call setViewportTransformEnabled:, setAlphaTestReferenceValue: and the one-argument setPrimitiveRestartEnabled: on RgfxRenderCommandEncoder. The encoder already has the wire operations for all three; add the Objective-C protocol/SPI setters that send them.
+
+Signed-off-by: Dajiben <yesiliwulan@gmail.com>
+---
+ guest/bundle/src/RgfxCommandObjects.mm | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/guest/bundle/src/RgfxCommandObjects.mm b/guest/bundle/src/RgfxCommandObjects.mm
+index b912eefce9d4e0984ca1022aad92f861f6b89323..73923f34e40d6ff80811e5dadf76f1721054a150 100644
+--- a/guest/bundle/src/RgfxCommandObjects.mm
++++ b/guest/bundle/src/RgfxCommandObjects.mm
+@@ -4532,6 +4532,11 @@ - (void)setViewport:(MTLViewport)viewport
+ 	_enc->renderSetViewport(viewport.originX, viewport.originY, viewport.width, viewport.height,
+ 	                        viewport.znear, viewport.zfar);
+ }
++// Camera's preview renderer sends this SPI setter (iOS 27 Camera.app).
++- (void)setViewportTransformEnabled:(BOOL)enabled
++{
++	_enc->renderSetViewportTransformEnabled(enabled != NO);
++}
+ - (void)setViewports:(const MTLViewport *)viewports count:(NSUInteger)count
+ {
+ 	std::vector<RgfxViewportElem> elems(count);
+@@ -4587,6 +4592,11 @@ - (void)setDepthBias:(float)depthBias slopeScale:(float)slopeScale clamp:(float)
+ {
+ 	_enc->renderSetDepthBias(depthBias, slopeScale, clamp);
+ }
++// Camera's still-image pipeline sends this SPI setter (cameracaptured, iOS 27.2.1).
++- (void)setAlphaTestReferenceValue:(float)referenceValue
++{
++	_enc->renderSetAlphaTestReferenceValue(referenceValue);
++}
+ - (void)setBlendColorRed:(float)red green:(float)green blue:(float)blue alpha:(float)alpha
+ {
+ 	_enc->renderSetBlendColor(red, green, blue, alpha);
+@@ -5970,6 +5980,22 @@ - (void)setPrimitiveRestartEnabled:(BOOL)enabled index:(NSUInteger)index
+ 	}
+ }
+ 
++// The protocol's one-argument primitive-restart setter (Camera's preview and still
++// pipelines, iOS 27.2.1): restarts at the index type's all-ones index.
++- (void)setPrimitiveRestartEnabled:(BOOL)enabled
++{
++	if (enabled) {
++		if (_restartSet && _restartIndex == kRgfxRestartAtAllOnes)
++			return;
++		_enc->renderSetPrimitiveRestartEnabled(kRgfxRestartAtAllOnes, true);
++		_restartSet = YES;
++		_restartIndex = kRgfxRestartAtAllOnes;
++	} else if (_restartSet) {
++		_enc->renderSetPrimitiveRestartEnabled(kRgfxRestartAtAllOnes, false);
++		_restartSet = NO;
++	}
++}
++
+ // The vertex a primitive's flat inputs come from, which the host's encoder draws: mode 0 the
+ // first, as without a call, 1 the last (a triangle's third, strip triangle i's vertex i + 2, a
+ // line's second), as the Intel UHD 630's encoder answers it (measured, macOS 26.7.1).

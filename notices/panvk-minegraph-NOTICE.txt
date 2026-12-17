@@ -1,0 +1,4 @@
+PanVK Mali driver (libvulkan_panfrost.so)
+Source: https://github.com/MineGraph-bilibili/panvk-Android release Mesa.26.3.0-panvk.8
+Based on Mesa 26.3.0-devel (PanVK kbase backend), MIT and other Mesa licenses.
+Driver library SHA-256: e894207420d5a166a7c56bccc10dd8361a557c62d7b4216d00757e3749d61aea
