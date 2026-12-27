@@ -2,28 +2,40 @@
 
 让 iDroid 在 **Redmi Note 13 Pro+（23090RA98C / zircon，MediaTek MT6886，Mali-G610 MC4）** 上通过 Mesa PanVK + Mali kbase 正常使用 GPU 的修复集合。
 
-> 状态（2026-12-17，v0.10 更新 + 相册绿色修复）：已同步上游 **v0.10（`e8f8d3c`）** 的 App、内核、fwprep、相机与 reims-vgpu 修复，修复触屏和显示，并修复 **Photos 打开全尺寸相机照片变绿**的问题；GPU 渲染、壁纸、滑动/切换、触屏、相机取景与拍照基本可用。剩余主要问题仍是**性能偏卡**；此外 v0.10 新增的 12 个 metal2vulkan 补丁会导致本机 PanVK 在画面重建/触控后死锁，当前构建**暂时保留 v0.10 之前的 metal2vulkan 补丁系列并额外加入 1 个相册颜色修复补丁**（详见下文与 `docs/BUILD-NOTES.md`）。
+**[下载 v0.12.0-zircon-tile](https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/tag/v0.12.0-zircon-tile)** · [完整源码补丁](https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/download/v0.12.0-zircon-tile/zircon-acd809bf-tile.patch) · [校验文件](https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/download/v0.12.0-zircon-tile/SHA256SUMS.txt) · [历史版本](https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases)
 
-## 当前构建
+## 实机截图
 
-- iDroid：`0.10-3-g23e53d6`（上游 `v0.10` `e8f8d3c` + 本地 `b0c44ba`、`0cc1e74`、`23e53d6`）
-- versionCode：`964`
-- 已签名 APK：`/Users/eason/idroid/out/iDroid-0.10-mali-g610-panvk-signed.apk`
-- APK SHA-256：
-  `2748b10c4862adc859bf80780782291c70b66efc285f29b8eb4633df2452c334`
-- PanVK 驱动：MineGraph `Mesa.26.3.0-panvk.8`，本地重建并打修复补丁
-- `libvulkan_panfrost.so` SHA-256：
-  `d5186ae9a22046ce892a30f6785c8043216e08f5f2396e6e9af17208496b8a71`
-- `reims-graphics.bundle` SHA-256：
-  `6ec0f3c7fbf4a9bb191c6855c168da2abe31ff2c7e3e8b4d134721a57477e22f`
-- `ISP.mediacapture` SHA-256：
-  `15c8fd670e8010f111ce1074bc93c4c0a1848f9f20144bbbca9e8bd1a7e330ad`
+以下截图来自 Redmi Note 13 Pro+，运行 iOS 27.2.1。使用 390 点布局和 3× 渲染，保留毛玻璃、系统动画和窄灵动岛。点击图片可放大。
 
-最新 GitHub Release：<https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/tag/v0.10-3-g23e53d6-mali-g610>
+<p align="center">
+  <a href="docs/images/tile/island.png"><img src="docs/images/tile/island.png" alt="主屏幕顶部的窄灵动岛、时间、无线网络和电量" width="62%"></a>
+</p>
 
-完整构建记录、验证日志摘要与历史版本哈希见 [`docs/BUILD-NOTES.md`](docs/BUILD-NOTES.md)。
+| 控制中心 | 时钟 · 模拟秒表 | 设置 · 通用 |
+| :---: | :---: | :---: |
+| [![控制中心的毛玻璃效果](docs/images/tile/control-center.jpg)](docs/images/tile/control-center.jpg) | [![时钟里的模拟秒表](docs/images/tile/stopwatch.jpg)](docs/images/tile/stopwatch.jpg) | [![通用设置的深色界面](docs/images/tile/general.jpg)](docs/images/tile/general.jpg) |
 
-## 已修复内容
+## Tile 版更新
+
+在 zircon 的 PanVK 全屏 GPU 模式下，iDroid 允许驱动报告其支持的附件反馈循环扩展，让图形运行库能够直接读取片上颜色，减少滚动时的临时图像复制。其他机型和驱动沿用原策略。没有改动安卓系统温控或频率设置。
+
+| 同一台设备的两轮测试 | 调整前 | Tile 版 |
+| --- | ---: | ---: |
+| 设置页滚动帧率 | 40.2 / 41.5 FPS | **48.2 / 49.4 FPS** |
+| 设置页从提交到显示的典型耗时 | 44.7 / 45.2 ms | **36.3 / 36.8 ms** |
+
+每轮列表滚动六次往返，屏幕分辨率为 1170 × 2598。桌面两轮约为 56 和 61 FPS。**仍有长帧，未达到稳定 90 FPS。** “时钟”开关动画的最长帧间隔较此前的窄岛测试变长。测试时的后台负载和温度不同，结果仅供参考。[查看测试方法与局限](docs/tile-performance.md)
+
+## 安装与源码
+
+- 下载 [iDroid-0.12.0-zircon-tile.apk](https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/download/v0.12.0-zircon-tile/iDroid-0.12.0-zircon-tile.apk)，包名 `dev.idroid.panel`。应用内版本名仍为 `0.12.0-zircon`，versionCode 仍为 `1498`，可按文件名及校验值辨认版本。
+- APK SHA-256 为 `0804b37947ac1be76f680fb02a03c26ca75eabead3a3efb444ce11533a994592`。
+- 安装前请备份重要数据。签名不同的安装包无法直接覆盖。iOS 固件需自行准备。
+- 在 [tiann/iDroid acd809bf](https://github.com/tiann/iDroid/commit/acd809bf9ee2161396c22546826d8165d5453495) 的干净源码树中执行 `git apply zircon-acd809bf-tile.patch`，可还原定制源码。构建使用 `VERSION_NAME=0.12.0-zircon`、`VERSION_CODE=1498` 和本仓库的定制 PanVK 驱动，签名密钥自备。相机和蓝牙部分参考 [iDroid Plus](https://github.com/hmascs/iDroid-plus)。
+- [上一公开版本 v0.12.0-zircon](https://github.com/Eason206/idroid-gpu-fix-for-Mali-G610/releases/tag/v0.12.0-zircon) · [v0.9 和 v0.10 构建记录](docs/BUILD-NOTES.md)
+
+## 历史修复记录
 
 1. **MediaTek gralloc fd 选择错误（v0.9 黑屏）**
    - 单平面 `AHardwareBuffer` 的 gralloc handle 中 `fd[0]` 是 `gralloc_extra` 元数据，真正 dma-buf 在后面。
@@ -62,12 +74,14 @@
 
 ## 已知问题
 
-- **性能偏卡**：当前帧率/流畅度仍不理想（v0.10 的 App/内核优化已包含；GPU 侧 v0.10 补丁因死锁暂未合入），是下一步主要优化目标。
+- 打开部分 App 或返回桌面时仍会停顿。持续高负载会影响帧率。
 - **metal2vulkan v0.10 补丁暂时搁置**：12 个新补丁在本机 PanVK + Mali-G610 上触发 GPU 死锁，需要后续逐个定位/适配后再恢复。
 - **相机高阶管线**：`cameracaptured` 仍会拒绝部分可选管线（如 `fragmentTransformYUV` 的 `RGB10_420_2P_PACKED` 格式、`StyleEngine::Apply`、`H13FastBayerProc` 的 33408B threadgroup 内存、`rwppCornerResponseShort` 等）；拍照/切换摄像头时偶发 capture graph 停止超时导致 `cameracaptured` 重启，基础取景与拍照可用。
 - 未适配其它 Mali-G610 机型（不同 gralloc / kernel / 分辨率可能需要调整）。
 
 ## 目录
+
+- [Tile 版实机测试](docs/tile-performance.md)
 
 - `patches/mesa-panvk8-idroid-fixes.patch` — MineGraph PanVK 26.3.0-panvk.8 的 gralloc fd 与 kbase sync payload 修复
 - `patches/reims-vgpu-camera-alpha-test-primitive-rest.patch` — iOS 27.2 Camera 剩余 render encoder SPI setter（alpha test 与单参数 primitive restart）修复
